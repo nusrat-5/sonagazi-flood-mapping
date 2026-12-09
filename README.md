@@ -23,3 +23,9 @@ The analysis focuses on identifying potential inundated areas, distinguishing fr
 ![Water-Detected Months](Sonagazi_water_detected_months.png)
 
 *Note: These maps represent satellite-derived water detection, not independently validated flood-event boundaries.*
+## Code and Data
+
+- [Google Earth Engine Script](sonagazi_flood_mapping.js)
+- [Inundation Statistics (2020)](Feni_Sonagazi_2020.csv)
+
+**Note:** The maps represent satellite-derived water detection rather than independently validated flood extent.
