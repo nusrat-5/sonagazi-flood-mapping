@@ -11,3 +11,15 @@ The analysis focuses on identifying potential inundated areas, distinguishing fr
 **Outputs:** Spatial inundation maps and statistical datasets.
 
 **Author:** Nusrat Jahan Eva
+
+## Results and Visualizations
+
+### Potential Seasonal Inundation (2020)
+
+![Potential Seasonal Inundation](Sonagazi_potential_seasonal_inundation.png)
+
+### Water-Detected Months (2020)
+
+![Water-Detected Months](Sonagazi_water_detected_months.png)
+
+*Note: These maps represent satellite-derived water detection, not independently validated flood-event boundaries.*
