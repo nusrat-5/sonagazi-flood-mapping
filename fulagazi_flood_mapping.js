@@ -1,45 +1,26 @@
 
-/***************************************************************
- FULGAZI - FULL UPAZILA AREA AND ANNUAL INUNDATION DURATION
+/**
+ * Feni District, Bangladesh — Sonagazi Upazila
+ * Sentinel-1A seasonal water detection and annual statistics
+ *
+ * Year: 2020
+ * Season: March-October
+ * Satellite: Sentinel-1A, ascending IW VV
+ * Monthly median VV < -17 dB
+ *
+ * JRC occurrence >=80% = Frequently water-covered
+ * JRC occurrence <80% = Non-frequent water
+ *
+ * Important:
+ * This is water detection, NOT a validated flood-event map.
+ */
 
- District: Feni, Bangladesh
- Year: 2020
- Season: March-October
-
- SATELLITE:
- Sentinel-1A
- VV polarization
- Ascending orbit
- Monthly median VV < -17 dB
-
- WATER CLASSIFICATION:
- JRC occurrence >=80% = Frequently water-covered
- JRC occurrence <80%  = Non-frequent water
-
- MAP:
- Grey       = Full Upazila
- Blue       = JRC Frequent Water
- Red        = Potential Seasonal Inundation
- Yellow-Red = Number of detected water months (1-8)
-
- STATISTICS:
- Full Upazila area as denominator.
- Annual average monthly inundated area.
- Annual water-detected months.
-
- IMPORTANT:
- Water detection is not independently validated flood extent.
-***************************************************************/
-
-
-// ============================================================
+// =============================================================
 // 1. SETTINGS
-// ============================================================
-
-Map.clear();
+// =============================================================
 
 var DISTRICT = 'Feni';
-var UPAZILA = 'Fulgazi';
+var UPAZILA = 'Sonagazi';
 
 var YEARS = [2020];
 var MAP_YEAR = 2020;
@@ -53,10 +34,9 @@ var SCALE = 30;
 var TILE_SCALE = 8;
 
 
-// ============================================================
-// 2. FULGAZI UPAZILA BOUNDARY
-// PUBLIC GEOboundaries ADM3
-// ============================================================
+// =============================================================
+// 2. PUBLIC ADM3 BOUNDARY
+// =============================================================
 
 var boundaries = ee.FeatureCollection(
   'projects/earthengine-legacy/assets/projects/sat-io/open-datasets/geoboundaries/HPSCU-ADM3'
@@ -70,14 +50,11 @@ var byName = bangladeshADM3.filter(
   ee.Filter.eq('shapeName', UPAZILA)
 );
 
-// Fallback location
-var fulgaziPoint = ee.Geometry.Point([
-  91.4333,
-  23.1333
-]);
+// Fallback if the dataset spells Sonagazi differently.
+// Sonagazi Upazila centre: longitude 91.3917, latitude 22.8500.
 
 var byPoint = bangladeshADM3.filterBounds(
-  fulgaziPoint
+  ee.Geometry.Point([91.3917, 22.8500])
 );
 
 var aoi = ee.FeatureCollection(
@@ -88,30 +65,35 @@ var aoi = ee.FeatureCollection(
   )
 );
 
-var region = aoi.geometry();
-
-print('Fulgazi boundary count (expect 1):', aoi.size());
+print('Upazila boundary count (must be 1):', aoi.size());
 
 print(
-  'Selected boundary name:',
+  'Selected public boundary name(s):',
   aoi.aggregate_array('shapeName')
 );
+
+print('Selected boundary:', aoi);
+
+print(
+  'ADM3 names containing Sona:',
+  bangladeshADM3
+    .filter(ee.Filter.stringContains('shapeName', 'Sona'))
+    .aggregate_array('shapeName')
+);
+
+var region = aoi.geometry();
 
 Map.centerObject(aoi, 10);
 
 
-// ============================================================
-// 3. SENTINEL-1A ASCENDING VV
-// ============================================================
+// =============================================================
+// 3. SENTINEL-1A ASCENDING VV COLLECTION
+// =============================================================
 
 var s1 = ee.ImageCollection('COPERNICUS/S1_GRD')
   .filterBounds(region)
-  .filter(
-    ee.Filter.eq('platform_number', 'A')
-  )
-  .filter(
-    ee.Filter.eq('instrumentMode', 'IW')
-  )
+  .filter(ee.Filter.eq('platform_number', 'A'))
+  .filter(ee.Filter.eq('instrumentMode', 'IW'))
   .filter(
     ee.Filter.listContains(
       'transmitterReceiverPolarisation',
@@ -119,17 +101,14 @@ var s1 = ee.ImageCollection('COPERNICUS/S1_GRD')
     )
   )
   .filter(
-    ee.Filter.eq(
-      'orbitProperties_pass',
-      'ASCENDING'
-    )
+    ee.Filter.eq('orbitProperties_pass', 'ASCENDING')
   )
   .select('VV');
 
 
-// ============================================================
-// 4. JRC WATER OCCURRENCE
-// ============================================================
+// =============================================================
+// 4. JRC WATER OCCURRENCE AND AREA IMAGES
+// =============================================================
 
 var jrcOccurrence = ee.Image(
   'JRC/GSW1_4/GlobalSurfaceWater'
@@ -137,24 +116,16 @@ var jrcOccurrence = ee.Image(
 .select('occurrence')
 .unmask(0);
 
-var permanentMask = jrcOccurrence.gte(
-  JRC_THRESHOLD
-);
+var frequentWater = jrcOccurrence.gte(JRC_THRESHOLD);
 
-var nonPermanent = jrcOccurrence.lt(
-  JRC_THRESHOLD
-);
+var nonFrequentWater = jrcOccurrence.lt(JRC_THRESHOLD);
 
-var area = ee.Image.pixelArea();
+var pixelArea = ee.Image.pixelArea();
 
 
-// ============================================================
-// 5. SAFE NUMBER FUNCTION
-// ============================================================
+function safeNumber(dictionary, key) {
 
-function safeNumber(dict, key) {
-
-  var value = dict.get(key);
+  var value = dictionary.get(key);
 
   return ee.Number(
     ee.Algorithms.If(
@@ -167,19 +138,15 @@ function safeNumber(dict, key) {
 }
 
 
-// ============================================================
-// 6. MONTHLY WATER DETECTION FUNCTION
-// ============================================================
+// =============================================================
+// 5. MONTHLY CALCULATION
+// =============================================================
 
 function makeAnnualImages(year) {
 
   var monthly = MONTHS.map(function(month) {
 
-    var start = ee.Date.fromYMD(
-      year,
-      month,
-      1
-    );
+    var start = ee.Date.fromYMD(year, month, 1);
 
     var scenes = s1.filterDate(
       start,
@@ -217,40 +184,19 @@ function makeAnnualImages(year) {
 
   var ic = ee.ImageCollection.fromImages(monthly);
 
-
-  // Number of observed months
-
   var observedMonths = ic.select('valid')
     .sum()
     .unmask(0);
-
-
-  // Number of water-detected months
 
   var wetMonths = ic.select('water')
     .sum()
     .unmask(0);
 
+  var complete = observedMonths.eq(MONTHS.length);
 
-  // Require valid observations in all 8 months
+  var everWet = complete.and(wetMonths.gt(0));
 
-  var complete = observedMonths.eq(
-    MONTHS.length
-  );
-
-
-  // Water detected at least once
-
-  var everWet = complete.and(
-    wetMonths.gt(0)
-  );
-
-
-  // Exclude frequently water-covered pixels
-
-  var everNonPermanent = everWet.and(
-    nonPermanent
-  );
+  var everNonFrequent = everWet.and(nonFrequentWater);
 
 
   return {
@@ -263,46 +209,45 @@ function makeAnnualImages(year) {
 
     everWet: everWet,
 
-    everNonPermanent: everNonPermanent
+    everNonFrequent: everNonFrequent
 
   };
 
 }
 
 
-// ============================================================
-// 7. ANNUAL STATISTICS
-// ============================================================
+// =============================================================
+// 6. ANNUAL STATISTICS
+// =============================================================
 
 function summarizeYear(year) {
 
   var imgs = makeAnnualImages(year);
 
-
   var statsImage = ee.Image.cat([
 
-    area.rename('full_m2'),
+    pixelArea.rename('full_m2'),
 
-    area.updateMask(imgs.complete)
+    pixelArea.updateMask(imgs.complete)
       .rename('observed_m2'),
 
-    area.updateMask(imgs.everWet)
+    pixelArea.updateMask(imgs.everWet)
       .rename('ever_total_m2'),
 
-    area.updateMask(imgs.everNonPermanent)
+    pixelArea.updateMask(imgs.everNonFrequent)
       .rename('ever_nonperm_m2'),
 
-    area.multiply(imgs.wetMonths)
+    pixelArea.multiply(imgs.wetMonths)
       .updateMask(imgs.complete)
       .rename('sum_total_area_months_m2'),
 
-    area.multiply(imgs.wetMonths)
+    pixelArea.multiply(imgs.wetMonths)
       .updateMask(
-        imgs.complete.and(nonPermanent)
+        imgs.complete.and(nonFrequentWater)
       )
       .rename('sum_nonperm_area_months_m2'),
 
-    area.updateMask(permanentMask)
+    pixelArea.updateMask(frequentWater)
       .rename('jrc_frequent_water_m2')
 
   ]);
@@ -322,8 +267,6 @@ function summarizeYear(year) {
 
   });
 
-
-  // Extract values
 
   var total = safeNumber(d, 'full_m2');
 
@@ -348,8 +291,6 @@ function summarizeYear(year) {
     'jrc_frequent_water_m2'
   );
 
-
-  // Output statistics
 
   return ee.Feature(null, {
 
@@ -450,132 +391,109 @@ function summarizeYear(year) {
 }
 
 
-// ============================================================
-// 8. GENERATE ANNUAL CSV
-// ============================================================
+// =============================================================
+// 7. CSV EXPORT
+// =============================================================
 
 var results = ee.FeatureCollection(
   YEARS.map(summarizeYear)
 );
 
-print('Selected years:', YEARS);
-
 print('Annual statistics:', results);
-
 
 Export.table.toDrive({
 
   collection: results,
 
-  description: 'Fulgazi_2020_MarOct_Flood_Analysis',
+  description: 'Feni_Sonagazi_2020',
 
-  folder: 'Feni_Fulgazi_2020',
+  folder: 'Public_GEE_Demo_Feni',
 
   fileFormat: 'CSV'
 
 });
 
 
-// ============================================================
-// 9. GENERATE 2020 FLOOD MAP
-// ============================================================
+// =============================================================
+// 8. MAP VISUALIZATION FOR 2020
+// =============================================================
 
 var mapImages = makeAnnualImages(MAP_YEAR);
 
-
-// Layer 1: Entire Upazila
-
-var fullUpazila = ee.Image.constant(1)
-  .clip(region);
-
-
-// Layer 2: JRC Frequent Water
-
-var frequentWater = permanentMask
+var frequent = frequentWater
   .selfMask()
   .clip(region);
 
-
-// Layer 3: Potential Seasonal Inundation
-
-var seasonalFlood = mapImages.everNonPermanent
+var seasonal = mapImages.everNonFrequent
   .selfMask()
   .clip(region);
 
-
-// Layer 4: Water Detection Duration
-
-var floodDuration = mapImages.wetMonths
+var duration = mapImages.wetMonths
   .updateMask(
     mapImages.complete
-      .and(nonPermanent)
+      .and(nonFrequentWater)
       .and(mapImages.wetMonths.gt(0))
   )
   .clip(region);
 
+var incomplete = mapImages.complete
+  .not()
+  .selfMask()
+  .clip(region);
 
-// ============================================================
-// 10. MAP LAYERS
-// ============================================================
 
-// GREY: Full Upazila
+// Grey: Full Upazila
 
 Map.addLayer(
 
-  fullUpazila,
+  ee.Image.constant(1).clip(region),
 
-  {
-    palette: ['D9D9D9']
-  },
+  {palette: ['D9D9D9']},
 
-  '1. Full Fulgazi Upazila',
+  '1. Entire Upazila (grey)',
 
   true,
 
-  0.55
+  0.65
 
 );
 
 
-// BLUE: JRC Frequent Water
+// Blue: JRC frequently water-covered
 
 Map.addLayer(
 
-  frequentWater,
+  frequent,
 
-  {
-    palette: ['1565C0']
-  },
+  {palette: ['1565C0']},
 
-  '2. JRC Frequent Water (>=80%)',
+  '2. JRC frequently water-covered (blue)',
 
   true
 
 );
 
 
-// RED: Potential Seasonal Inundation
+// Red: Potential seasonal inundation
 
 Map.addLayer(
 
-  seasonalFlood,
+  seasonal,
 
-  {
-    palette: ['E53935']
-  },
+  {palette: ['E53935']},
 
-  '3. Potential Seasonal Inundation',
+  '3. Potential seasonal inundation (red)',
 
   true
 
 );
 
 
-// YELLOW TO DARK RED: Detected Months
+// Yellow to dark brown: Water duration
 
 Map.addLayer(
 
-  floodDuration,
+  duration,
 
   {
 
@@ -605,14 +523,29 @@ Map.addLayer(
 
   },
 
-  '4. Detected Water Months (1-8)',
+  '4. Water-detected months (1-8)',
 
   false
 
 );
 
 
-// BLACK: Boundary
+// Purple: Missing complete 8-month coverage
+
+Map.addLayer(
+
+  incomplete,
+
+  {palette: ['8E7CC3']},
+
+  '5. Missing complete 8-month coverage (optional)',
+
+  false
+
+);
+
+
+// Black: Upazila boundary
 
 Map.addLayer(
 
@@ -628,16 +561,16 @@ Map.addLayer(
 
   {},
 
-  '5. Fulgazi Upazila Boundary',
+  '6. Upazila boundary',
 
   true
 
 );
 
 
-// ============================================================
-// 11. MAP LEGEND
-// ============================================================
+// =============================================================
+// 9. LEGEND
+// =============================================================
 
 var legend = ui.Panel({
 
@@ -645,7 +578,7 @@ var legend = ui.Panel({
 
     position: 'bottom-left',
 
-    padding: '10px 14px',
+    padding: '8px 12px',
 
     width: '260px'
 
@@ -656,13 +589,13 @@ var legend = ui.Panel({
 
 legend.add(ui.Label(
 
-  'FULGAZI FLOOD MAP',
+  'SONAGAZI WATER-DETECTION MAP',
 
   {
 
     fontWeight: 'bold',
 
-    fontSize: '15px',
+    fontSize: '13px',
 
     margin: '0 0 5px 0'
 
@@ -677,7 +610,7 @@ legend.add(ui.Label(
 
   {
 
-    fontSize: '12px',
+    fontSize: '11px',
 
     margin: '0 0 8px 0'
 
@@ -686,29 +619,29 @@ legend.add(ui.Label(
 ));
 
 
-function addLegendRow(color, label) {
+function legendRow(color, label) {
 
-  var colorBox = ui.Label('', {
+  var swatch = ui.Label('', {
 
     backgroundColor: color,
 
-    padding: '9px',
+    padding: '8px',
 
-    margin: '0 8px 5px 0'
+    margin: '0 7px 4px 0'
 
   });
 
-  var description = ui.Label(label, {
+  var textLabel = ui.Label(label, {
 
-    margin: '0 0 5px 0',
+    fontSize: '11px',
 
-    fontSize: '11px'
+    margin: '0 0 4px 0'
 
   });
 
   legend.add(ui.Panel(
 
-    [colorBox, description],
+    [swatch, textLabel],
 
     ui.Panel.Layout.Flow('horizontal')
 
@@ -717,16 +650,18 @@ function addLegendRow(color, label) {
 }
 
 
-addLegendRow('#D9D9D9', 'Full Upazila');
+legendRow('#D9D9D9', 'Full upazila');
 
-addLegendRow('#1565C0', 'JRC Frequent Water');
+legendRow('#1565C0', 'JRC water occurrence >= 80%');
 
-addLegendRow('#E53935', 'Potential Seasonal Inundation');
+legendRow('#E53935', 'Non-frequent water, >= 1 month');
+
+legendRow('#8E7CC3', 'Incomplete observation (optional)');
 
 
 legend.add(ui.Label(
 
-  'Water-detected months (optional layer)',
+  'Duration layer (optional): 1-8 months',
 
   {
 
@@ -734,7 +669,7 @@ legend.add(ui.Label(
 
     fontSize: '11px',
 
-    margin: '8px 0 5px 0'
+    margin: '7px 0 5px 0'
 
   }
 
@@ -762,13 +697,13 @@ var durationColors = [
 ];
 
 
-for (var i = 0; i < durationColors.length; i++) {
+for (var k = 0; k < durationColors.length; k++) {
 
-  addLegendRow(
+  legendRow(
 
-    '#' + durationColors[i],
+    '#' + durationColors[k],
 
-    (i + 1) + ' detected month(s)'
+    (k + 1) + ' month(s)'
 
   );
 
@@ -778,39 +713,25 @@ for (var i = 0; i < durationColors.length; i++) {
 Map.add(legend);
 
 
-// ============================================================
-// 12. MONTHLY SCENE COUNT DIAGNOSTICS
-// ============================================================
-
-var monthlySceneCounts = ee.FeatureCollection(
-
-  MONTHS.map(function(month) {
-
-    var start = ee.Date.fromYMD(
-      MAP_YEAR,
-      month,
-      1
-    );
-
-    return ee.Feature(null, {
-
-      Month: month,
-
-      Scene_Count: s1.filterDate(
-        start,
-        start.advance(1, 'month')
-      ).size()
-
-    });
-
-  })
-
-);
-
-
-print('Monthly Sentinel-1A scene counts:', monthlySceneCounts);
+// =============================================================
+// 10. FINAL DIAGNOSTICS
+// =============================================================
 
 print('Map year:', MAP_YEAR);
+
+print(
+
+  'Map-year S1A ascending VV scene count:',
+
+  s1.filterDate(
+
+    ee.Date.fromYMD(MAP_YEAR, 3, 1),
+
+    ee.Date.fromYMD(MAP_YEAR, 11, 1)
+
+  ).size()
+
+);
 
 print('Months analyzed:', MONTHS);
 
@@ -818,7 +739,4 @@ print('VV threshold:', VV_THRESHOLD);
 
 print('JRC threshold:', JRC_THRESHOLD);
 
-print('Map generation completed.');
-
-print('CSV export available in Tasks tab.');
-
+print('CSV: Open Tasks tab and click RUN.');
